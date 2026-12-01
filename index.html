@@ -1,0 +1,387 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>돌림판</title>
+<meta name="description" content="항목을 입력하고 돌려서 무작위로 하나를 뽑는 돌림판" />
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🎡</text></svg>" />
+<style>
+  :root {
+    --bg: #f6f5f2;
+    --panel: #ffffff;
+    --text: #1d1d1f;
+    --muted: #6b6b70;
+    --border: #e3e1dc;
+    --accent: #e4572e;
+    --accent-text: #ffffff;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #141416;
+      --panel: #1f1f23;
+      --text: #f2f2f4;
+      --muted: #a0a0a8;
+      --border: #33333a;
+      --accent: #ff6b45;
+      --accent-text: #141416;
+    }
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; }
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: "Pretendard", -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Malgun Gothic", "Noto Sans KR", sans-serif;
+    min-height: 100vh;
+  }
+  header { text-align: center; padding: 28px 16px 8px; }
+  h1 { margin: 0; font-size: 28px; letter-spacing: -0.02em; }
+  header p { margin: 6px 0 0; color: var(--muted); font-size: 14px; }
+  main {
+    max-width: 980px;
+    margin: 0 auto;
+    padding: 16px;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 300px;
+    gap: 24px;
+    align-items: start;
+  }
+  @media (max-width: 760px) {
+    main { grid-template-columns: minmax(0, 1fr); }
+  }
+  .wheel-wrap {
+    position: relative;
+    width: 100%;
+    max-width: 520px;
+    margin: 0 auto;
+    aspect-ratio: 1;
+  }
+  canvas { width: 100%; height: 100%; display: block; }
+  .pointer {
+    position: absolute;
+    top: -6px;
+    left: 50%;
+    transform: translateX(-50%);
+    width: 0; height: 0;
+    border-left: 16px solid transparent;
+    border-right: 16px solid transparent;
+    border-top: 30px solid var(--text);
+    filter: drop-shadow(0 2px 2px rgba(0,0,0,.25));
+    z-index: 2;
+  }
+  .spin-btn {
+    position: absolute;
+    top: 50%; left: 50%;
+    transform: translate(-50%, -50%);
+    width: 22%; aspect-ratio: 1;
+    border-radius: 50%;
+    border: 4px solid var(--panel);
+    background: var(--accent);
+    color: var(--accent-text);
+    font-weight: 800;
+    font-size: clamp(14px, 3.5vw, 20px);
+    cursor: pointer;
+    box-shadow: 0 4px 14px rgba(0,0,0,.25);
+    transition: transform .15s;
+  }
+  .spin-btn:hover:not(:disabled) { transform: translate(-50%, -50%) scale(1.05); }
+  .spin-btn:disabled { opacity: .7; cursor: default; }
+  .result {
+    text-align: center;
+    min-height: 48px;
+    margin-top: 16px;
+    font-size: 22px;
+    font-weight: 700;
+  }
+  .result span { color: var(--accent); }
+  .panel {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    padding: 16px;
+  }
+  .panel h2 { margin: 0 0 10px; font-size: 16px; }
+  .add-row { display: flex; gap: 8px; }
+  input[type=text] {
+    flex: 1; min-width: 0;
+    padding: 10px 12px;
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    background: var(--bg);
+    color: var(--text);
+    font-size: 15px;
+  }
+  button.small {
+    padding: 10px 14px;
+    border-radius: 10px;
+    border: none;
+    background: var(--accent);
+    color: var(--accent-text);
+    font-weight: 700;
+    cursor: pointer;
+    font-size: 14px;
+  }
+  button.ghost {
+    background: transparent;
+    color: var(--muted);
+    border: 1px solid var(--border);
+  }
+  ul { list-style: none; margin: 12px 0; padding: 0; max-height: 340px; overflow-y: auto; }
+  li {
+    display: flex; align-items: center; gap: 8px;
+    padding: 8px 4px;
+    border-bottom: 1px solid var(--border);
+    font-size: 15px;
+  }
+  li .dot { width: 12px; height: 12px; border-radius: 50%; flex-shrink: 0; }
+  li .name { flex: 1; overflow-wrap: anywhere; }
+  li button {
+    background: none; border: none; color: var(--muted);
+    cursor: pointer; font-size: 18px; line-height: 1; padding: 2px 6px;
+  }
+  li button:hover { color: var(--accent); }
+  .actions { display: flex; gap: 8px; flex-wrap: wrap; }
+  label.opt { display: flex; align-items: center; gap: 6px; font-size: 14px; color: var(--muted); margin-top: 12px; }
+  .history { margin-top: 12px; font-size: 13px; color: var(--muted); }
+  dialog {
+    border: none; border-radius: 18px; padding: 28px 24px;
+    background: var(--panel); color: var(--text);
+    text-align: center; max-width: 90vw; width: 340px;
+    box-shadow: 0 20px 60px rgba(0,0,0,.35);
+  }
+  dialog::backdrop { background: rgba(0,0,0,.45); }
+  dialog .big { font-size: 30px; font-weight: 800; margin: 8px 0 20px; overflow-wrap: anywhere; color: var(--accent); }
+</style>
+</head>
+<body>
+<header>
+  <h1>🎡 돌림판</h1>
+  <p>항목을 넣고 가운데 버튼을 눌러 돌려보세요</p>
+</header>
+<main>
+  <section>
+    <div class="wheel-wrap">
+      <div class="pointer"></div>
+      <canvas id="wheel" width="1040" height="1040"></canvas>
+      <button class="spin-btn" id="spin">돌리기</button>
+    </div>
+    <div class="result" id="result"></div>
+  </section>
+  <aside class="panel">
+    <h2>항목</h2>
+    <form class="add-row" id="addForm">
+      <input type="text" id="itemInput" placeholder="항목 입력 후 Enter" maxlength="30" />
+      <button class="small" type="submit">추가</button>
+    </form>
+    <ul id="list"></ul>
+    <div class="actions">
+      <button class="small ghost" id="shuffle" type="button">섞기</button>
+      <button class="small ghost" id="reset" type="button">기본값</button>
+      <button class="small ghost" id="clear" type="button">모두 삭제</button>
+    </div>
+    <label class="opt"><input type="checkbox" id="removeWinner" /> 당첨된 항목은 제외하기</label>
+    <div class="history" id="history"></div>
+  </aside>
+</main>
+
+<dialog id="winDialog">
+  <div>🎉 결과</div>
+  <div class="big" id="winText"></div>
+  <button class="small" id="closeDialog">확인</button>
+</dialog>
+
+<script>
+(() => {
+  const DEFAULTS = ["치킨", "피자", "짜장면", "떡볶이", "햄버거", "초밥"];
+  const COLORS = ["#e4572e", "#f3a712", "#29bf12", "#00a5cf", "#7b2cbf", "#ff4d8d", "#4ecdc4", "#ffbe0b", "#3a86ff", "#8ac926"];
+  const STORE_KEY = "roulette-items";
+
+  const canvas = document.getElementById("wheel");
+  const ctx = canvas.getContext("2d");
+  const spinBtn = document.getElementById("spin");
+  const list = document.getElementById("list");
+  const input = document.getElementById("itemInput");
+  const resultEl = document.getElementById("result");
+  const historyEl = document.getElementById("history");
+  const removeWinner = document.getElementById("removeWinner");
+  const dialog = document.getElementById("winDialog");
+
+  let items = load();
+  let rotation = 0; // radians
+  let spinning = false;
+  const history = [];
+
+  function load() {
+    try {
+      const v = JSON.parse(localStorage.getItem(STORE_KEY));
+      if (Array.isArray(v) && v.length) return v;
+    } catch (e) {}
+    return DEFAULTS.slice();
+  }
+  function save() {
+    try { localStorage.setItem(STORE_KEY, JSON.stringify(items)); } catch (e) {}
+  }
+  const colorFor = (i) => {
+    // avoid same color adjacent when wrapping around
+    if (items.length > 1 && i === items.length - 1 && (i % COLORS.length) === 0) return COLORS[1];
+    return COLORS[i % COLORS.length];
+  };
+
+  function draw() {
+    const W = canvas.width, c = W / 2, r = c - 12;
+    ctx.clearRect(0, 0, W, W);
+
+    // outer ring
+    ctx.beginPath();
+    ctx.arc(c, c, r + 8, 0, Math.PI * 2);
+    ctx.fillStyle = "#2b2b30";
+    ctx.fill();
+
+    if (!items.length) {
+      ctx.beginPath();
+      ctx.arc(c, c, r, 0, Math.PI * 2);
+      ctx.fillStyle = "#ccc";
+      ctx.fill();
+      return;
+    }
+
+    const n = items.length, arc = (Math.PI * 2) / n;
+    for (let i = 0; i < n; i++) {
+      // segment i centered so that segment 0 starts at top (-PI/2)
+      const start = rotation - Math.PI / 2 + i * arc;
+      ctx.beginPath();
+      ctx.moveTo(c, c);
+      ctx.arc(c, c, r, start, start + arc);
+      ctx.closePath();
+      ctx.fillStyle = colorFor(i);
+      ctx.fill();
+      ctx.strokeStyle = "rgba(255,255,255,.6)";
+      ctx.lineWidth = 3;
+      ctx.stroke();
+
+      // label
+      ctx.save();
+      ctx.translate(c, c);
+      ctx.rotate(start + arc / 2);
+      ctx.textAlign = "right";
+      ctx.textBaseline = "middle";
+      ctx.fillStyle = "#fff";
+      const size = Math.max(22, Math.min(52, 340 / Math.max(n, 4) * 1.6));
+      ctx.font = `700 ${size}px "Apple SD Gothic Neo", "Malgun Gothic", "Noto Sans KR", sans-serif`;
+      ctx.shadowColor = "rgba(0,0,0,.35)";
+      ctx.shadowBlur = 4;
+      let label = items[i];
+      const maxW = r * 0.62;
+      while (ctx.measureText(label).width > maxW && label.length > 1) label = label.slice(0, -1);
+      if (label !== items[i]) label = label.slice(0, -1) + "…";
+      ctx.fillText(label, r - 28, 0);
+      ctx.restore();
+    }
+  }
+
+  function renderList() {
+    list.innerHTML = "";
+    items.forEach((name, i) => {
+      const li = document.createElement("li");
+      const dot = document.createElement("span");
+      dot.className = "dot";
+      dot.style.background = colorFor(i);
+      const span = document.createElement("span");
+      span.className = "name";
+      span.textContent = name;
+      const del = document.createElement("button");
+      del.type = "button";
+      del.textContent = "×";
+      del.title = "삭제";
+      del.onclick = () => { if (!spinning) { items.splice(i, 1); update(); } };
+      li.append(dot, span, del);
+      list.append(li);
+    });
+    spinBtn.disabled = spinning || items.length < 2;
+  }
+
+  function update() { save(); renderList(); draw(); }
+
+  function indexAtPointer() {
+    const n = items.length, arc = (Math.PI * 2) / n;
+    // pointer at top: angle offset from segment-0 start = -rotation
+    let a = (-rotation) % (Math.PI * 2);
+    if (a < 0) a += Math.PI * 2;
+    return Math.floor(a / arc) % n;
+  }
+
+  function spin() {
+    if (spinning || items.length < 2) return;
+    spinning = true;
+    spinBtn.disabled = true;
+    resultEl.textContent = "";
+
+    const n = items.length, arc = (Math.PI * 2) / n;
+    const target = Math.floor(Math.random() * n);
+    // rotation such that pointer lands randomly inside target segment
+    const within = (0.1 + Math.random() * 0.8) * arc;
+    const desired = -(target * arc + within); // mod 2PI
+    const turns = 6 + Math.floor(Math.random() * 3);
+    const current = rotation;
+    let delta = desired - (current % (Math.PI * 2));
+    while (delta < 0) delta += Math.PI * 2;
+    const total = delta + turns * Math.PI * 2;
+
+    const duration = 4800 + Math.random() * 1200;
+    const t0 = performance.now();
+    const ease = (t) => 1 - Math.pow(1 - t, 4);
+
+    function frame(now) {
+      const t = Math.min(1, (now - t0) / duration);
+      rotation = current + total * ease(t);
+      draw();
+      if (t < 1) requestAnimationFrame(frame);
+      else finish();
+    }
+    requestAnimationFrame(frame);
+  }
+
+  function finish() {
+    rotation %= Math.PI * 2;
+    const idx = indexAtPointer();
+    const winner = items[idx];
+    spinning = false;
+    resultEl.innerHTML = "";
+    const s = document.createElement("span");
+    s.textContent = winner;
+    resultEl.append("결과: ", s);
+    history.unshift(winner);
+    historyEl.textContent = "최근 결과: " + history.slice(0, 8).join(" · ");
+    document.getElementById("winText").textContent = winner;
+    if (dialog.showModal) dialog.showModal();
+    if (removeWinner.checked) items.splice(idx, 1);
+    update();
+  }
+
+  document.getElementById("addForm").addEventListener("submit", (e) => {
+    e.preventDefault();
+    const parts = input.value.split(",").map((s) => s.trim()).filter(Boolean);
+    if (!parts.length || spinning) return;
+    items.push(...parts);
+    input.value = "";
+    update();
+  });
+  document.getElementById("shuffle").onclick = () => {
+    if (spinning) return;
+    for (let i = items.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [items[i], items[j]] = [items[j], items[i]];
+    }
+    update();
+  };
+  document.getElementById("reset").onclick = () => { if (!spinning) { items = DEFAULTS.slice(); update(); } };
+  document.getElementById("clear").onclick = () => { if (!spinning) { items = []; update(); } };
+  document.getElementById("closeDialog").onclick = () => dialog.close();
+  spinBtn.onclick = spin;
+
+  update();
+})();
+</script>
+</body>
+</html>
