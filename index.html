@@ -122,6 +122,16 @@
     cursor: pointer;
     font-size: 14px;
   }
+  select {
+    width: 100%;
+    padding: 10px 12px;
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    background: var(--bg);
+    color: var(--text);
+    font-size: 15px;
+  }
+  button.small:disabled { opacity: .45; cursor: default; }
   button.ghost {
     background: transparent;
     color: var(--muted);
@@ -169,6 +179,13 @@
     <div class="result" id="result"></div>
   </section>
   <aside class="panel">
+    <h2>저장된 룰렛</h2>
+    <select id="setSelect" aria-label="룰렛 선택"></select>
+    <div class="actions" style="margin:8px 0 16px">
+      <button class="small" id="newSet" type="button">+ 새 룰렛</button>
+      <button class="small ghost" id="copySet" type="button">복제</button>
+      <button class="small ghost" id="deleteSet" type="button">삭제</button>
+    </div>
     <h2>룰렛 이름</h2>
     <input type="text" id="nameInput" placeholder="예: 오늘 점심 뭐 먹지?" maxlength="40" style="width:100%;margin-bottom:16px" />
     <h2>항목</h2>
@@ -197,19 +214,11 @@
 (() => {
   const DEFAULTS = ["치킨", "피자", "짜장면", "떡볶이", "햄버거", "초밥"];
   const COLORS = ["#e4572e", "#f3a712", "#29bf12", "#00a5cf", "#7b2cbf", "#ff4d8d", "#4ecdc4", "#ffbe0b", "#3a86ff", "#8ac926"];
-  const STORE_KEY = "roulette-items";
-  const NAME_KEY = "roulette-name";
+  const SETS_KEY = "roulette-sets";
   const nameInput = document.getElementById("nameInput");
   const titleText = document.getElementById("titleText");
-  function applyName(save) {
-    const name = nameInput.value.trim() || "돌림판";
-    titleText.textContent = name;
-    document.title = name;
-    if (save) { try { localStorage.setItem(NAME_KEY, nameInput.value); } catch (e) {} }
-  }
-  try { nameInput.value = localStorage.getItem(NAME_KEY) || ""; } catch (e) {}
-  applyName(false);
-  nameInput.addEventListener("input", () => applyName(true));
+  const setSelect = document.getElementById("setSelect");
+  const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
 
   const canvas = document.getElementById("wheel");
   const ctx = canvas.getContext("2d");
@@ -221,21 +230,93 @@
   const removeWinner = document.getElementById("removeWinner");
   const dialog = document.getElementById("winDialog");
 
-  let items = load();
+  let state = loadState();
+  let items = currentSet().items;
   let rotation = 0; // radians
   let spinning = false;
   const history = [];
 
-  function load() {
+  function loadState() {
     try {
-      const v = JSON.parse(localStorage.getItem(STORE_KEY));
-      if (Array.isArray(v) && v.length) return v;
+      const v = JSON.parse(localStorage.getItem(SETS_KEY));
+      if (v && Array.isArray(v.sets) && v.sets.length) {
+        if (!v.sets.some((x) => x.id === v.current)) v.current = v.sets[0].id;
+        return v;
+      }
     } catch (e) {}
-    return DEFAULTS.slice();
+    // migrate from the single-roulette version
+    let oldItems = null, oldName = "";
+    try {
+      const it = JSON.parse(localStorage.getItem("roulette-items"));
+      if (Array.isArray(it) && it.length) oldItems = it;
+      oldName = localStorage.getItem("roulette-name") || "";
+    } catch (e) {}
+    const first = { id: uid(), name: oldName, items: oldItems || DEFAULTS.slice() };
+    return { current: first.id, sets: [first] };
   }
+  function currentSet() { return state.sets.find((x) => x.id === state.current); }
   function save() {
-    try { localStorage.setItem(STORE_KEY, JSON.stringify(items)); } catch (e) {}
+    currentSet().items = items;
+    try { localStorage.setItem(SETS_KEY, JSON.stringify(state)); } catch (e) {}
   }
+  const displayName = (set, i) => set.name.trim() || (i === undefined ? "돌림판" : `돌림판 ${i + 1}`);
+  function applyName() {
+    const name = displayName(currentSet());
+    titleText.textContent = name;
+    document.title = name;
+  }
+  function renderSets() {
+    setSelect.innerHTML = "";
+    state.sets.forEach((set, i) => {
+      const o = document.createElement("option");
+      o.value = set.id;
+      o.textContent = `${displayName(set, i)} (${set.items.length})`;
+      setSelect.append(o);
+    });
+    setSelect.value = state.current;
+    document.getElementById("deleteSet").disabled = state.sets.length < 2;
+  }
+  function switchTo(id) {
+    if (spinning) { setSelect.value = state.current; return; }
+    save();
+    state.current = id;
+    items = currentSet().items;
+    nameInput.value = currentSet().name;
+    rotation = 0;
+    resultEl.textContent = "";
+    history.length = 0;
+    historyEl.textContent = "";
+    update();
+  }
+  nameInput.addEventListener("input", () => {
+    currentSet().name = nameInput.value;
+    save(); applyName(); renderSets();
+  });
+  setSelect.addEventListener("change", () => switchTo(setSelect.value));
+  document.getElementById("newSet").onclick = () => {
+    if (spinning) return;
+    const set = { id: uid(), name: "", items: [] };
+    state.sets.push(set);
+    switchTo(set.id);
+    nameInput.focus();
+  };
+  document.getElementById("copySet").onclick = () => {
+    if (spinning) return;
+    save();
+    const cur = currentSet();
+    const set = { id: uid(), name: (cur.name.trim() || "돌림판") + " 복사본", items: items.slice() };
+    state.sets.push(set);
+    switchTo(set.id);
+  };
+  document.getElementById("deleteSet").onclick = () => {
+    if (spinning || state.sets.length < 2) return;
+    if (!confirm(`'${displayName(currentSet())}' 룰렛을 삭제할까요?`)) return;
+    const idx = state.sets.findIndex((x) => x.id === state.current);
+    state.sets.splice(idx, 1);
+    state.current = state.sets[Math.max(0, idx - 1)].id;
+    items = currentSet().items;
+    switchTo(state.current);
+  };
   const colorFor = (i) => {
     // avoid same color adjacent when wrapping around
     if (items.length > 1 && i === items.length - 1 && (i % COLORS.length) === 0) return COLORS[1];
@@ -315,7 +396,7 @@
     spinBtn.disabled = spinning || items.length < 2;
   }
 
-  function update() { save(); renderList(); draw(); }
+  function update() { save(); renderList(); draw(); renderSets(); applyName(); }
 
   function indexAtPointer() {
     const n = items.length, arc = (Math.PI * 2) / n;
@@ -395,6 +476,7 @@
   document.getElementById("closeDialog").onclick = () => dialog.close();
   spinBtn.onclick = spin;
 
+  nameInput.value = currentSet().name;
   update();
 })();
 </script>
